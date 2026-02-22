@@ -3,14 +3,17 @@
   "configurations": [
     {
       "name": "react-client",
-      "runtimeExecutable": "npm.cmd",
-      "runtimeArgs": ["start"],
-      "port": 3000
+      "runtimeExecutable": "node",
+      "runtimeArgs": [".claude/start-client.js"],
+      "port": 3000,
+      "env": {
+        "BROWSER": "none"
+      }
     },
     {
       "name": "flask-server",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["server/enhanced_server.py"],
+      "runtimeArgs": [".claude/start-server.py"],
       "port": 5000
     }
   ]

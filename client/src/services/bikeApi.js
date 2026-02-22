@@ -1,7 +1,9 @@
 import axios from 'axios';
 
 // API 베이스 URL 설정
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+// 개발 환경: proxy 설정으로 빈 문자열 사용 (CRA proxy -> Flask)
+// 프로덕션 환경: 환경변수 또는 직접 지정
+const API_BASE_URL = process.env.REACT_APP_API_URL || '';
 
 const bikeApi = axios.create({
   baseURL: API_BASE_URL,

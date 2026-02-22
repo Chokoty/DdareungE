@@ -50,5 +50,6 @@
             "last 1 safari version"
         ]
     },
-    "homepage": "http://dhcryan.github.io/ddareung/"
+    "homepage": "http://dhcryan.github.io/ddareung/",
+    "proxy": "http://localhost:5000"
 }
