@@ -111,6 +111,16 @@ export const bikeApiService = {
     } catch (error) {
       throw new Error('데이터 수집 실패');
     }
+  },
+
+  // 대여소 시간대별 혼잡도 예측
+  getStationCongestion: async (stationId) => {
+    try {
+      const response = await bikeApi.get(`/api/stations/${stationId}/congestion`);
+      return response.data;
+    } catch (error) {
+      throw new Error('혼잡도 예측 데이터 로드 실패');
+    }
   }
 };
 

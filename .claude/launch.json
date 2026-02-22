@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "react-client",
+      "runtimeExecutable": "npm.cmd",
+      "runtimeArgs": ["start"],
+      "port": 3000
+    },
+    {
+      "name": "flask-server",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["server/enhanced_server.py"],
+      "port": 5000
+    }
+  ]
+}

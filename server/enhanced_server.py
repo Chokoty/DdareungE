@@ -1,8 +1,9 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
+import math
 from sqlite_api import SeoulBikeAPI
 from ml_prediction import BikeDemandPredictor
 from dynamic_recommendation import DynamicRecommendationSystem
@@ -259,6 +260,140 @@ def manual_data_collection():
         return jsonify({
             'success': False,
             'message': '데이터 수집 중 오류가 발생했습니다.'
+        }), 500
+
+# 서울 따릉이 시간대별 이용 패턴 (0~23시)
+# 값은 해당 시간대의 상대적 대여 활동량 (0.0 ~ 1.0)
+# 서울시 공공자전거 이용 통계 기반 (출퇴근 피크, 점심, 저녁 레저)
+HOURLY_USAGE_PATTERN = {
+    'weekday': [
+        0.05, 0.03, 0.02, 0.02, 0.03, 0.08,  # 0-5시: 새벽 (매우 낮음)
+        0.25, 0.55, 0.85, 0.70, 0.45, 0.50,  # 6-11시: 출근피크(8시)
+        0.60, 0.55, 0.50, 0.45, 0.50, 0.65,  # 12-17시: 오후
+        0.90, 0.75, 0.55, 0.35, 0.20, 0.10,  # 18-23시: 퇴근피크(18시)
+    ],
+    'weekend': [
+        0.05, 0.03, 0.02, 0.02, 0.02, 0.05,  # 0-5시
+        0.10, 0.15, 0.25, 0.40, 0.55, 0.65,  # 6-11시: 늦은 기상
+        0.70, 0.75, 0.80, 0.85, 0.80, 0.70,  # 12-17시: 오후 레저 피크
+        0.60, 0.45, 0.35, 0.25, 0.15, 0.08,  # 18-23시
+    ]
+}
+
+def get_congestion_level(usage_rate):
+    """이용률 기반 혼잡도 레벨 반환"""
+    if usage_rate >= 0.8:
+        return 'very_busy'
+    elif usage_rate >= 0.6:
+        return 'busy'
+    elif usage_rate >= 0.35:
+        return 'normal'
+    elif usage_rate >= 0.15:
+        return 'quiet'
+    else:
+        return 'empty'
+
+@app.route('/api/stations/<station_id>/congestion', methods=['GET'])
+def get_station_congestion(station_id):
+    """대여소 시간대별 혼잡도 예측 (24시간)"""
+    try:
+        # 현재 실시간 데이터에서 해당 대여소 찾기
+        stations = bike_api.get_realtime_station_info()
+        if not stations:
+            return jsonify({
+                'success': False,
+                'message': '실시간 데이터를 가져올 수 없습니다.'
+            }), 500
+
+        target_station = None
+        for s in stations:
+            if s.get('stationId') == station_id:
+                target_station = s
+                break
+
+        if not target_station:
+            return jsonify({
+                'success': False,
+                'message': f'대여소 {station_id}를 찾을 수 없습니다.'
+            }), 404
+
+        current_bikes = int(target_station.get('parkingBikeTotCnt', 0))
+        total_racks = int(target_station.get('rackTotCnt', 1))
+        current_usage = 1.0 - (current_bikes / total_racks) if total_racks > 0 else 0
+
+        now = datetime.now()
+        current_hour = now.hour
+        is_weekend = now.weekday() >= 5
+        pattern_key = 'weekend' if is_weekend else 'weekday'
+        pattern = HOURLY_USAGE_PATTERN[pattern_key]
+
+        # 현재 시간의 패턴 값
+        current_pattern = pattern[current_hour]
+        # 실제 이용률과 패턴의 보정 계수 계산
+        if current_pattern > 0.01:
+            adjustment = current_usage / current_pattern
+        else:
+            adjustment = 1.0
+        # 보정 계수 범위 제한
+        adjustment = max(0.3, min(adjustment, 2.5))
+
+        hourly_predictions = []
+        for h in range(24):
+            target_time = now.replace(hour=h, minute=0, second=0, microsecond=0)
+            if h < current_hour:
+                target_time += timedelta(days=1)
+
+            # 다음날의 요일 패턴 적용
+            if h < current_hour:
+                next_day = now + timedelta(days=1)
+                day_is_weekend = next_day.weekday() >= 5
+                day_pattern = HOURLY_USAGE_PATTERN['weekend' if day_is_weekend else 'weekday']
+            else:
+                day_pattern = pattern
+
+            raw_usage = day_pattern[h]
+            # 보정 계수를 시간 차이에 따라 감쇄 적용 (멀수록 평균 회귀)
+            hours_diff = (h - current_hour) % 24
+            decay = math.exp(-0.15 * hours_diff)
+            adjusted_usage = raw_usage * (1 + (adjustment - 1) * decay)
+            adjusted_usage = max(0.0, min(adjusted_usage, 1.0))
+
+            predicted_bikes = max(0, min(
+                round(total_racks * (1 - adjusted_usage)),
+                total_racks
+            ))
+            empty_racks = total_racks - predicted_bikes
+
+            hourly_predictions.append({
+                'hour': h,
+                'time_label': f'{h:02d}:00',
+                'predicted_bikes': predicted_bikes,
+                'predicted_empty_racks': empty_racks,
+                'usage_rate': round(adjusted_usage, 3),
+                'congestion_level': get_congestion_level(adjusted_usage),
+                'is_current': h == current_hour and hours_diff == 0,
+                'is_rush_hour': h in [8, 9, 18, 19],
+            })
+
+        return jsonify({
+            'success': True,
+            'data': {
+                'station_id': station_id,
+                'station_name': target_station.get('stationName', ''),
+                'total_racks': total_racks,
+                'current_bikes': current_bikes,
+                'current_hour': current_hour,
+                'is_weekend': is_weekend,
+                'hourly_predictions': hourly_predictions,
+                'generated_at': now.isoformat()
+            }
+        })
+
+    except Exception as e:
+        logger.error(f"혼잡도 예측 오류: {e}")
+        return jsonify({
+            'success': False,
+            'message': '혼잡도 예측 중 오류가 발생했습니다.'
         }), 500
 
 # 기존 엔드포인트 유지

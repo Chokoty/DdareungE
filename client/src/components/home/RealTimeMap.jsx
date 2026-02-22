@@ -6,11 +6,11 @@ import {
     Popup,
     Tooltip,
     Circle,
-    CircleMarker,
     useMap,
 } from "react-leaflet";
 import { Icon } from 'leaflet';
-import { useRealTimeStations, useUserLocation, useNearbyRecommendations } from '../../hooks/useBikeData';
+import { useRealTimeStations, useUserLocation, useNearbyRecommendations, useStationCongestion } from '../../hooks/useBikeData';
+import CongestionChart from './CongestionChart';
 
 // 대여소 상태별 색상 설정
 const getStationColor = (status) => {
@@ -70,14 +70,15 @@ const MapController = ({ center }) => {
 };
 
 const RealTimeMap = () => {
-    const [selectedStation, setSelectedStation] = useState(null);
     const [showRecommendations, setShowRecommendations] = useState(false);
-    
+    const [showCongestionPanel, setShowCongestionPanel] = useState(false);
+
     // 데이터 훅 사용
     const { stations, loading, error, lastUpdated, refetch } = useRealTimeStations(30000); // 30초마다 업데이트
-    const { location, loading: locationLoading } = useUserLocation();
+    const { location } = useUserLocation();
     const { recommendations, getRecommendations, loading: recLoading } = useNearbyRecommendations();
-    
+    const { congestionData, loading: congestionLoading, error: congestionError, fetchCongestion, clear: clearCongestion } = useStationCongestion();
+
     // 기본 지도 중심 (서울시청)
     const defaultCenter = { latitude: 37.5665, longitude: 126.9780 };
     const mapCenter = location || defaultCenter;
@@ -95,9 +96,16 @@ const RealTimeMap = () => {
         }
     };
 
-    // 대여소 클릭 핸들러
-    const handleStationClick = (station) => {
-        setSelectedStation(station);
+    // 혼잡도 예측 패널 열기
+    const handleShowCongestion = (station) => {
+        setShowCongestionPanel(true);
+        fetchCongestion(station.stationId);
+    };
+
+    // 혼잡도 패널 닫기
+    const handleCloseCongestion = () => {
+        setShowCongestionPanel(false);
+        clearCongestion();
     };
 
     if (loading) {
@@ -247,18 +255,15 @@ const RealTimeMap = () => {
                         key={station.stationId}
                         position={[station.stationLatitude, station.stationLongitude]}
                         icon={createStationIcon(station.status, station.parkingBikeTotCnt)}
-                        eventHandlers={{
-                            click: () => handleStationClick(station)
-                        }}
                     >
-                        <Popup maxWidth={300}>
+                        <Popup maxWidth={320}>
                             <div>
                                 <h6>{station.stationName}</h6>
                                 <div className="mb-2">
                                     <strong>현재 자전거:</strong> {station.parkingBikeTotCnt}대<br />
                                     <strong>총 거치대:</strong> {station.rackTotCnt}대<br />
                                     <strong>이용률:</strong> {(station.availabilityRate * 100).toFixed(1)}%<br />
-                                    <strong>상태:</strong> 
+                                    <strong>상태:</strong>
                                     <span style={{color: getStationColor(station.status), fontWeight: 'bold'}}>
                                         {' '}
                                         {station.status === 'empty' ? '자전거 없음' :
@@ -266,14 +271,32 @@ const RealTimeMap = () => {
                                          station.status === 'high' ? '충분' : '보통'}
                                     </span>
                                 </div>
-                                
+
+                                <button
+                                    onClick={() => handleShowCongestion(station)}
+                                    style={{
+                                        width: '100%',
+                                        padding: '6px 12px',
+                                        background: '#0d6efd',
+                                        color: '#fff',
+                                        border: 'none',
+                                        borderRadius: 6,
+                                        cursor: 'pointer',
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        marginTop: 4,
+                                    }}
+                                >
+                                    시간대별 혼잡도 예측 보기
+                                </button>
+
                                 {location && (
                                     <div className="mt-2">
                                         <small className="text-muted">
                                             내 위치에서 약 {
                                                 Math.round(
                                                     Math.sqrt(
-                                                        Math.pow(station.stationLatitude - location.latitude, 2) + 
+                                                        Math.pow(station.stationLatitude - location.latitude, 2) +
                                                         Math.pow(station.stationLongitude - location.longitude, 2)
                                                     ) * 111 * 1000
                                                 )
@@ -304,6 +327,77 @@ const RealTimeMap = () => {
                     />
                 ))}
             </MapContainer>
+
+            {/* 혼잡도 예측 슬라이드 패널 */}
+            <div style={{
+                position: 'absolute',
+                top: 0,
+                right: showCongestionPanel ? 0 : '-420px',
+                width: '400px',
+                height: '100vh',
+                zIndex: 1001,
+                background: '#fff',
+                boxShadow: showCongestionPanel ? '-4px 0 20px rgba(0,0,0,0.15)' : 'none',
+                transition: 'right 0.3s ease-in-out',
+                overflowY: 'auto',
+                padding: '20px',
+            }}>
+                {/* 패널 헤더 */}
+                <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 16,
+                    paddingBottom: 12,
+                    borderBottom: '1px solid #e9ecef',
+                }}>
+                    <div>
+                        <div style={{ fontSize: 16, fontWeight: 700 }}>
+                            {congestionData?.station_name || '대여소 혼잡도'}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#6c757d' }}>
+                            시간대별 대여/반납 예측
+                        </div>
+                    </div>
+                    <button
+                        onClick={handleCloseCongestion}
+                        style={{
+                            background: 'none',
+                            border: 'none',
+                            fontSize: 24,
+                            cursor: 'pointer',
+                            color: '#6c757d',
+                            padding: '0 4px',
+                            lineHeight: 1,
+                        }}
+                    >
+                        &times;
+                    </button>
+                </div>
+
+                {/* 혼잡도 차트 */}
+                <CongestionChart
+                    data={congestionData}
+                    loading={congestionLoading}
+                    error={congestionError}
+                />
+            </div>
+
+            {/* 패널 배경 오버레이 */}
+            {showCongestionPanel && (
+                <div
+                    onClick={handleCloseCongestion}
+                    style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: '100%',
+                        zIndex: 1000,
+                        background: 'rgba(0,0,0,0.2)',
+                    }}
+                />
+            )}
         </div>
     );
 };

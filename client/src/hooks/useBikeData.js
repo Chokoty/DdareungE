@@ -195,6 +195,44 @@ export const useUserLocation = () => {
   return { location, loading, error };
 };
 
+// 대여소 혼잡도 예측 훅
+export const useStationCongestion = () => {
+  const [congestionData, setCongestionData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const fetchCongestion = useCallback(async (stationId) => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const response = await bikeApiService.getStationCongestion(stationId);
+
+      if (response.success) {
+        setCongestionData(response.data);
+      }
+    } catch (err) {
+      setError(err.message);
+      console.error('혼잡도 예측 오류:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const clear = useCallback(() => {
+    setCongestionData(null);
+    setError(null);
+  }, []);
+
+  return {
+    congestionData,
+    loading,
+    error,
+    fetchCongestion,
+    clear
+  };
+};
+
 // 헬퍼 함수
 const getStationStatus = (parkingBikes, totalRacks) => {
   const rate = parkingBikes / totalRacks;
