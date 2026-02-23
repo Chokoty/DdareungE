@@ -1,7 +1,7 @@
 import pandas as pd
 import numpy as np
 from typing import Dict, List, Tuple, Optional
-import mysql.connector
+import sqlite3
 from datetime import datetime, timedelta
 import logging
 from geopy.distance import geodesic
@@ -12,9 +12,9 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 class DynamicRecommendationSystem:
-    def __init__(self, db_config: Dict):
-        self.db_config = db_config
-        self.predictor = BikeDemandPredictor(db_config)
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+        self.predictor = BikeDemandPredictor(db_path)
         
     def load_predictor_model(self, model_path: str):
         """예측 모델 로드"""
@@ -27,21 +27,21 @@ class DynamicRecommendationSystem:
     def get_nearby_stations(self, lat: float, lng: float, radius_km: float = 2.0) -> List[Dict]:
         """주변 대여소 조회"""
         try:
-            conn = mysql.connector.connect(**self.db_config)
-            
+            conn = sqlite3.connect(self.db_path)
+
             query = """
             SELECT DISTINCT station_id, station_name, station_lat, station_lng,
                    park_cnt, rack_cnt, collected_at
             FROM realtime_bike_status r1
             WHERE r1.collected_at = (
-                SELECT MAX(r2.collected_at) 
-                FROM realtime_bike_status r2 
+                SELECT MAX(r2.collected_at)
+                FROM realtime_bike_status r2
                 WHERE r2.station_id = r1.station_id
             )
-            AND r1.collected_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR)
+            AND r1.collected_at >= datetime('now', '-1 hour')
             """
-            
-            df = pd.read_sql(query, conn)
+
+            df = pd.read_sql_query(query, conn)
             conn.close()
             
             if df.empty:
@@ -245,17 +245,8 @@ class DynamicRecommendationSystem:
             return {}
 
 if __name__ == "__main__":
-    # 설정
-    DB_CONFIG = {
-        'host': 'localhost',
-        'user': 'root',
-        'password': '1234',
-        'database': 'ddareungee',
-        'charset': 'utf8mb4'
-    }
-    
     # 추천 시스템 인스턴스 생성
-    recommender = DynamicRecommendationSystem(DB_CONFIG)
+    recommender = DynamicRecommendationSystem("ddareung.db")
     
     # 예측 모델 로드 (사전에 학습된 모델 필요)
     try:

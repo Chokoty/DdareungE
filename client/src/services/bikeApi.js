@@ -111,6 +111,30 @@ export const bikeApiService = {
     } catch (error) {
       throw new Error('데이터 수집 실패');
     }
+  },
+
+  // 특정 시점 스냅샷 (타임라인 과거)
+  getStationSnapshot: async (time) => {
+    try {
+      const response = await bikeApi.get('/api/stations/snapshot', {
+        params: { time }
+      });
+      return response.data;
+    } catch (error) {
+      throw new Error('스냅샷 데이터 로드 실패');
+    }
+  },
+
+  // 전체 대여소 예측 (타임라인 미래)
+  getAllStationsPrediction: async (hoursAhead = 1) => {
+    try {
+      const response = await bikeApi.get('/api/stations/predict-all', {
+        params: { hours_ahead: hoursAhead }
+      });
+      return response.data;
+    } catch (error) {
+      throw new Error('전체 예측 데이터 로드 실패');
+    }
   }
 };
 

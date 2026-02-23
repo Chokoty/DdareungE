@@ -195,10 +195,153 @@ export const useUserLocation = () => {
   return { location, loading, error };
 };
 
+// 타임라인 스냅샷 훅
+export const useStationSnapshot = () => {
+  const [snapshotStations, setSnapshotStations] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [snapshotInfo, setSnapshotInfo] = useState(null);
+
+  const getSnapshot = useCallback(async (time) => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const response = await bikeApiService.getStationSnapshot(time);
+
+      if (response.success && response.data) {
+        const formatted = response.data.map(station => ({
+          stationId: station.stationId,
+          stationName: station.stationName,
+          parkingBikeTotCnt: station.parkingBikeTotCnt,
+          rackTotCnt: station.rackTotCnt,
+          stationLatitude: parseFloat(station.stationLatitude),
+          stationLongitude: parseFloat(station.stationLongitude),
+          shared: station.shared,
+          availabilityRate: parseFloat(station.parkingBikeTotCnt) / parseFloat(station.rackTotCnt),
+          status: getStationStatus(parseInt(station.parkingBikeTotCnt), parseInt(station.rackTotCnt))
+        }));
+        setSnapshotStations(formatted);
+        setSnapshotInfo({
+          time: response.snapshot_time,
+          count: response.count,
+          isPrediction: response.is_prediction
+        });
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { snapshotStations, snapshotInfo, loading, error, getSnapshot };
+};
+
+// 전체 대여소 예측 훅 (타임라인 미래)
+export const useAllStationsPrediction = () => {
+  const [predictedStations, setPredictedStations] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [predictionInfo, setPredictionInfo] = useState(null);
+
+  const getPrediction = useCallback(async (hoursAhead = 1) => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const response = await bikeApiService.getAllStationsPrediction(hoursAhead);
+
+      if (response.success && response.data) {
+        const formatted = response.data.map(station => ({
+          stationId: station.stationId,
+          stationName: station.stationName,
+          parkingBikeTotCnt: station.parkingBikeTotCnt,
+          rackTotCnt: station.rackTotCnt,
+          stationLatitude: parseFloat(station.stationLatitude),
+          stationLongitude: parseFloat(station.stationLongitude),
+          shared: station.shared || '0',
+          availabilityRate: parseFloat(station.parkingBikeTotCnt) / parseFloat(station.rackTotCnt),
+          status: getStationStatus(parseInt(station.parkingBikeTotCnt), parseInt(station.rackTotCnt)),
+          currentBikes: station.currentBikes,
+          predictedBikes: station.predictedBikes,
+          bikeChange: station.bikeChange
+        }));
+        setPredictedStations(formatted);
+        setPredictionInfo({
+          hoursAhead: response.hours_ahead,
+          predictedTime: response.predicted_time,
+          count: response.count,
+          isPrediction: true,
+          modelAvailable: response.model_available
+        });
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { predictedStations, predictionInfo, loading, error, getPrediction };
+};
+
+// 개별 대여소 예측 훅
+export const useStationPrediction = () => {
+  const [predictions, setPredictions] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const getPrediction = useCallback(async (stationId, hoursAhead = 3) => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const response = await bikeApiService.getStationPrediction(stationId, hoursAhead);
+
+      if (response.success && response.data) {
+        setPredictions(response.data);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { predictions, loading, error, getPrediction };
+};
+
+// 대여소 트렌드 훅
+export const useStationTrend = () => {
+  const [trendData, setTrendData] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const getTrend = useCallback(async (stationId, hours = 24) => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const response = await bikeApiService.getStationTrend(stationId, hours);
+
+      if (response.success && response.data) {
+        setTrendData(response.data);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { trendData, loading, error, getTrend };
+};
+
 // 헬퍼 함수
 const getStationStatus = (parkingBikes, totalRacks) => {
   const rate = parkingBikes / totalRacks;
-  
+
   if (parkingBikes === 0) return 'empty';
   if (rate <= 0.2) return 'low';
   if (rate >= 0.8) return 'high';

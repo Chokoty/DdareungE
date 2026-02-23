@@ -5,7 +5,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 import joblib
-import mysql.connector
+import sqlite3
 from datetime import datetime, timedelta
 import logging
 from typing import Dict, List, Tuple, Optional
@@ -16,8 +16,8 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 class BikeDemandPredictor:
-    def __init__(self, db_config: Dict):
-        self.db_config = db_config
+    def __init__(self, db_path: str):
+        self.db_path = db_path
         self.model = None
         self.scaler = StandardScaler()
         self.feature_columns = []
@@ -60,17 +60,17 @@ class BikeDemandPredictor:
     def load_training_data(self, days: int = 30) -> Optional[pd.DataFrame]:
         """학습용 데이터 로드"""
         try:
-            conn = mysql.connector.connect(**self.db_config)
-            
+            conn = sqlite3.connect(self.db_path)
+
             query = """
-            SELECT station_id, station_name, park_cnt, rack_cnt, 
+            SELECT station_id, station_name, park_cnt, rack_cnt,
                    station_lat, station_lng, collected_at
-            FROM realtime_bike_status 
-            WHERE collected_at >= DATE_SUB(NOW(), INTERVAL %s DAY)
+            FROM realtime_bike_status
+            WHERE collected_at >= datetime('now', '-' || ? || ' days')
             ORDER BY station_id, collected_at
             """
-            
-            df = pd.read_sql(query, conn, params=(days,))
+
+            df = pd.read_sql_query(query, conn, params=(days,))
             conn.close()
             
             if df.empty:
@@ -149,18 +149,18 @@ class BikeDemandPredictor:
             
         try:
             # 현재 대여소 정보 조회
-            conn = mysql.connector.connect(**self.db_config)
-            
+            conn = sqlite3.connect(self.db_path)
+
             query = """
-            SELECT station_id, station_name, park_cnt, rack_cnt, 
+            SELECT station_id, station_name, park_cnt, rack_cnt,
                    station_lat, station_lng, collected_at
-            FROM realtime_bike_status 
-            WHERE station_id = %s 
-            ORDER BY collected_at DESC 
+            FROM realtime_bike_status
+            WHERE station_id = ?
+            ORDER BY collected_at DESC
             LIMIT 10
             """
-            
-            df = pd.read_sql(query, conn, params=(station_id,))
+
+            df = pd.read_sql_query(query, conn, params=(station_id,))
             conn.close()
             
             if df.empty:
@@ -257,17 +257,8 @@ class BikeDemandPredictor:
             logger.error(f"모델 로드 오류: {e}")
 
 if __name__ == "__main__":
-    # 설정
-    DB_CONFIG = {
-        'host': 'localhost',
-        'user': 'root',
-        'password': '1234',
-        'database': 'ddareungee',
-        'charset': 'utf8mb4'
-    }
-    
     # 예측 모델 인스턴스 생성
-    predictor = BikeDemandPredictor(DB_CONFIG)
+    predictor = BikeDemandPredictor("ddareung.db")
     
     # 학습용 데이터 로드
     df = predictor.load_training_data(days=30)

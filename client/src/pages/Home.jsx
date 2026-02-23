@@ -1,105 +1,78 @@
-import React, { useState } from "react";
+import React from "react";
 import RealTimeMap from "../components/home/RealTimeMap";
-import MyMap from "../components/home/MyMap";
-import { Box, Typography, Switch, FormControlLabel } from "@mui/material";
+import { Box, Typography, Chip } from "@mui/material";
 import { useServerHealth } from "../hooks/useBikeData";
 
 function Home() {
-    const [useRealTimeMode, setUseRealTimeMode] = useState(true);
     const { health, loading: healthLoading } = useServerHealth();
 
-    // 서버 연결 상태에 따라 모드 결정
     const canUseRealTime = health && health.status === 'healthy';
-    const shouldUseRealTime = useRealTimeMode && canUseRealTime;
 
     return (
-        <div className="">
-            {/* 제목 */}
-            <Typography
-                variant="h3"
-                component="div"
-                gutterBottom
-                style={{
-                    position: "fixed",
-                    right: "60px",
-                    top: "20px",
-                    zIndex: 1000,
-                    pointerEvents: "auto",
-                    color: shouldUseRealTime ? "#007bff" : "#6c757d"
-                }}
-            >
-                따릉이 프로젝트 {shouldUseRealTime ? "(실시간)" : "(데모)"}
-            </Typography>
-
-            {/* 모드 전환 스위치 */}
+        <div style={{ position: 'relative' }}>
+            {/* 제목 + 모드 전환 */}
             <Box
                 sx={{
                     position: "fixed",
-                    right: "60px",
-                    top: "80px",
-                    zIndex: 1000,
-                    pointerEvents: "auto",
-                    background: "rgba(255,255,255,0.9)",
-                    padding: "10px",
-                    borderRadius: "5px",
-                    boxShadow: "0 2px 10px rgba(0,0,0,0.1)"
+                    right: 16,
+                    top: 16,
+                    zIndex: 999,
+                    pointerEvents: "none",
                 }}
             >
-                <FormControlLabel
-                    control={
-                        <Switch
-                            checked={useRealTimeMode}
-                            onChange={(e) => setUseRealTimeMode(e.target.checked)}
-                            disabled={!canUseRealTime}
-                        />
-                    }
-                    label="실시간 모드"
-                />
-                
-                {!healthLoading && (
-                    <div style={{ fontSize: '12px', marginTop: '5px' }}>
-                        서버: 
-                        <span style={{ 
-                            color: canUseRealTime ? '#198754' : '#dc3545',
-                            fontWeight: 'bold',
-                            marginLeft: '5px'
-                        }}>
-                            {canUseRealTime ? '연결됨' : '연결 안됨'}
-                        </span>
-                    </div>
-                )}
+                {/* 제목은 RealTimeMap의 상태 바에 통합되었으므로 여기선 모드 전환만 */}
             </Box>
 
-            {/* 지도 컴포넌트 */}
-            {shouldUseRealTime ? (
-                <RealTimeMap />
-            ) : (
-                <MyMap />
-            )}
-
-            {/* 상태 정보 (실시간 모드가 아닐 때만) */}
-            {!shouldUseRealTime && (
+            {/* 서버 미연결 시 안내 */}
+            {!healthLoading && !canUseRealTime && (
                 <Box
                     sx={{
                         position: "fixed",
-                        left: "20px",
-                        bottom: "20px",
-                        zIndex: 1000,
-                        background: "rgba(255,255,255,0.9)",
-                        padding: "15px",
-                        borderRadius: "10px",
-                        boxShadow: "0 2px 10px rgba(0,0,0,0.1)",
-                        maxWidth: "300px"
+                        top: "50%",
+                        left: "50%",
+                        transform: "translate(-50%, -50%)",
+                        zIndex: 2000,
+                        background: "rgba(255,255,255,0.98)",
+                        borderRadius: "16px",
+                        boxShadow: "0 8px 32px rgba(0,0,0,0.15)",
+                        p: 4,
+                        textAlign: "center",
+                        maxWidth: 400,
                     }}
                 >
-                    <Typography variant="h6" gutterBottom>
-                        데모 모드
+                    <Typography variant="h5" sx={{ fontWeight: 700, mb: 2 }}>
+                        따릉이 프로젝트
                     </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                        {!canUseRealTime ? 
-                            "서버에 연결할 수 없어 샘플 데이터를 표시합니다." :
-                            "실시간 모드를 활성화하여 최신 데이터를 확인하세요."
-                        }
+                    <Chip
+                        label="서버 연결 안됨"
+                        color="error"
+                        sx={{ mb: 2 }}
+                    />
+                    <Typography variant="body2" sx={{ color: "#666", mb: 2 }}>
+                        Flask 서버가 실행 중이지 않습니다.
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: "#999" }}>
+                        <code>cd server && python enhanced_server.py</code>
+                        <br />를 실행해주세요.
+                    </Typography>
+                </Box>
+            )}
+
+            {/* 지도 */}
+            {canUseRealTime ? (
+                <RealTimeMap />
+            ) : (
+                <Box
+                    sx={{
+                        height: "100vh",
+                        bgcolor: "#f0f2f5",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                    }}
+                >
+                    <Typography variant="h6" sx={{ color: "#999" }}>
+                        서버를 시작하면 실시간 지도가 표시됩니다.
                     </Typography>
                 </Box>
             )}
